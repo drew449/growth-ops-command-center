@@ -52,9 +52,9 @@ needs `AIRTABLE_FUNNEL_BASE_ID` pointed at the correct base.
 ## What's real vs. seeded
 
 - **Auth is real.** Email/password, bcrypt-hashed passwords, signed JWT
-  sessions in an httpOnly cookie. The user *store* is a local file
-  (`lib/auth/users.ts`) meant to be swapped for a database before this goes
-  to production — see "Next steps" below.
+  sessions in an httpOnly cookie, backed by a real SQLite database
+  (`data/app.db` via `lib/db/client.ts`) — not a flat file anymore. Four demo
+  accounts auto-seed on first run; see "Database" below for adding real ones.
 - **Multi-tenancy is real.** Every dashboard view is scoped to a client
   (`lib/data/clients.ts`). Client-role users are locked server-side to their
   own client; admin/team users get a client switcher in the header.
@@ -73,6 +73,10 @@ npm install
 cp .env.example .env.local   # optional: add CLOSE_API_KEY etc. for live data
 npm run dev
 ```
+
+The SQLite database at `data/app.db` is created and seeded with four demo
+accounts automatically the first time the app runs (build or dev) — no
+separate setup step needed. Run `npm test` to run the adapter test suite.
 
 Open http://localhost:3000 and sign in. Demo accounts (password for all:
 `growthops2026`):
@@ -123,8 +127,10 @@ Open http://localhost:3000 and sign in. Demo accounts (password for all:
   `funnel/tiktok.ts`, and `funnel/airtable-funnel.ts` each layer real values
   on top where credentials exist. `get-funnel-snapshot.ts` assembles the
   final view.
+- **`src/lib/db/client.ts`** — the SQLite connection + schema + dev
+  auto-seed (see "Database" above).
 - **`src/lib/auth/`**
-  - `users.ts` — the user store (see "Next steps").
+  - `users.ts` — query layer over the SQLite `users` table.
   - `jwt.ts` — signs/verifies the session token (`AUTH_SECRET` env var).
   - `session.ts` — reads the session cookie server-side; every page/layout
     calls `getSession()` rather than touching cookies directly.
@@ -139,37 +145,111 @@ Open http://localhost:3000 and sign in. Demo accounts (password for all:
 | Agency Team | Same as admin |
 | Client | Revenue, leads, conversion, campaigns for their own client only — no rep names/attribution |
 
-## Next steps (not done in this pass)
+## Database
 
-- **Move the user store to a database.** `lib/auth/users.ts` is a flat file
-  — fine for a handful of demo accounts, not for onboarding real clients.
-  Swap it for Postgres/Supabase (same `User` shape) and add invite/reset
-  flows. Everything else in `lib/auth` is provider-agnostic.
-- **Smoke-test the GoHighLevel and Airtable adapters against real
-  accounts** and adjust field mappings as needed (especially Airtable,
-  where every base is different).
-- **Resolve GHL pipeline stage labels** (`gohighlevel.ts`) instead of the
-  current 3-bucket open/won/lost funnel.
-- **Campaign attribution** is thin for the real Close client — only ~2% of
-  leads carry a campaign tag today. Gets much better once an ad platform or
-  GHL is wired in as a source for that client.
-- **Connect the right Airtable base** for Lead List / Call Outcome data (see
-  "The Airtable gap" above) and smoke-test Wistia, Typeform, Meta/Instagram,
-  and TikTok against real accounts — all four are best-effort/untested.
-- **Confirm the Sales vs. Depos definition** (Close "Closed" vs. "Instalment
-  Paid" statuses) with the sales team — see "The full funnel" above.
-- **Namespace funnel credentials per client** if a second real client ever
-  needs its own Wistia/Typeform/etc. sources — right now those five env vars
-  are global, which is fine with one real client and won't be with two.
-- **Deploy it.** This runs locally via `npm run dev` / `npm run build &&
-  npm run start`. To put it on the internet:
-  1. Push this repo to GitHub (or your git host of choice).
-  2. Connect it to Vercel (or Railway/Render/Netlify) — a Vercel connector
-     is available to link from this workspace if you want to manage
-     deployments from here going forward.
-  3. Set the environment variables from `.env.example` in the hosting
-     provider's dashboard (`AUTH_SECRET` is required in production —
-     generate one with `openssl rand -base64 32`).
-  4. Once it's live, rotate the demo account passwords / replace them with
-     real client logins before sharing the URL with anyone outside the
-     agency.
+User accounts live in a real SQLite database (`data/app.db`), via
+`lib/db/client.ts` — schema is created and, if the table is empty, seeded
+with the four demo accounts automatically on first run. That auto-seed is a
+dev convenience and should be treated as such once real clients get logins.
+
+To manage users explicitly:
+
+```bash
+npm run db:seed                        # (re)seed the four demo accounts
+npm run db:add-user -- --email=someone@client.com --name="Someone" \
+  --role=client --clientId=juliano-massarelli --password=changeme123
+```
+
+`data/app.db` is gitignored (it's local state, not source) — in Docker it's
+written to a mounted volume instead (see "Deployment"). The query surface
+consumers actually touch (`findUserByEmail`, `findUserById`, `listUsers` in
+`lib/auth/users.ts`) is the only thing that would need to change to move to
+Postgres/Supabase later; nothing else in `lib/auth` or the app talks to the
+database directly.
+
+## Testing
+
+```bash
+npm test
+```
+
+21 tests across all 9 data adapters (`src/**/*.test.ts`), each mocking
+`fetch` with realistic API responses and asserting the aggregation math —
+revenue bucketing, won/lost/active splits, rep leaderboards, funnel
+percentages, pagination loops, and the cents-vs-dollars conversions each
+platform uses differently. This is what "best-effort" means concretely for
+the untested adapters (Wistia/Typeform/Meta/TikTok/Airtable funnel): the
+parsing and math are verified against realistic fixtures, but none have
+been run against a real account yet.
+
+## Deployment
+
+The app builds to a self-contained Next.js "standalone" server
+(`next.config.ts` sets `output: "standalone"`) — verified in this pass by
+running the built output directly (`node .next/standalone/server.js`) and
+confirming it serves and redirects correctly.
+
+**Docker** — a `Dockerfile` + `.dockerignore` are included (multi-stage,
+`node:22-slim`, runs as a non-root user, expects `data/` mounted as a
+volume for the SQLite file to persist across restarts):
+
+```bash
+docker build -t growth-ops-dashboard .
+docker run -p 3000:3000 \
+  -e AUTH_SECRET=$(openssl rand -base64 32) \
+  -e CLOSE_API_KEY=... \
+  -v growth-ops-data:/app/data \
+  growth-ops-dashboard
+```
+
+Note: this Dockerfile hasn't been built/run in this pass — there's no
+Docker available in this environment to test it in. What *was* verified is
+the exact artifact it packages (the standalone build). Build it once
+yourself before relying on it.
+
+**Vercel / Railway / Render / Netlify** — all support deploying a Next.js
+app directly from a git repo:
+1. This repo is already git-initialized locally (`git init` + an initial
+   commit). Push it to GitHub (or your git host of choice) —
+   `git remote add origin <url> && git push -u origin main`.
+2. Connect the repo in your hosting provider's dashboard. A Vercel
+   connector is available to link from this workspace for managing
+   deployments, but linking a *new* project still has to happen on
+   Vercel's side (the connector's tools are read-only — listing/inspecting
+   projects, not creating or triggering deploys).
+3. Set the environment variables from `.env.example` in the hosting
+   provider's dashboard. `AUTH_SECRET` is required in production — generate
+   one with `openssl rand -base64 32`.
+4. **SQLite caveat:** most serverless hosts (Vercel included) don't offer
+   persistent local disk, so `data/app.db` won't survive between deploys
+   there. Either use a host with a persistent volume (Railway/Render both
+   support this), or swap `lib/db/client.ts` for a hosted database
+   (Postgres/Supabase/Turso) before deploying to a serverless platform.
+5. Once it's live, rotate the demo account passwords / add real client
+   logins (`npm run db:add-user`) before sharing the URL outside the
+   agency.
+
+## Your next steps
+
+Everything above was done without needing anything from you. What's left
+needs your input or accounts:
+
+1. **Point at the right Airtable base** for Lead List / Call Outcome data
+   (or connect that Airtable account here) — unlocks 6 metrics.
+2. **Add API credentials** for whichever of Wistia / Typeform / Meta
+   (Instagram) / TikTok you want live — each adapter is written and tested
+   against mock data, just needs real keys plus one real-account smoke test.
+3. **Confirm the Sales vs. Depos mapping** (Close "Closed" = paid in full,
+   "Instalment Paid" = deposit) actually matches how your sales team uses
+   those two statuses.
+4. **Pick a host and push this to git** if you want it live on the
+   internet rather than local — see "Deployment" above. If you'd rather
+   deploy from a persistent-disk host (Railway/Render) or move to a hosted
+   database first, say the word and that's the next thing I'd build.
+
+Smaller, lower-urgency items: resolve GHL pipeline stage labels instead of
+the current 3-bucket open/won/lost funnel; campaign attribution is thin for
+the real Close client (only ~2% of leads carry a campaign tag); and the
+five funnel-adapter env vars (Wistia/Typeform/Meta/TikTok/Airtable) aren't
+namespaced per client yet, which is fine with one real client and won't be
+with two.
