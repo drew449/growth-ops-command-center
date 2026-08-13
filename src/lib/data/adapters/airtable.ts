@@ -52,16 +52,26 @@ function monthKey(iso: string): string {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1)).toISOString().slice(0, 10);
 }
 
-export async function getAirtableSnapshot(): Promise<DashboardSnapshot> {
-  const token = process.env.AIRTABLE_TOKEN;
-  const baseId = process.env.AIRTABLE_BASE_ID;
+export interface AirtableClientCredentials {
+  token: string;
+  baseId: string;
+  table?: string;
+  statusField?: string;
+  valueField?: string;
+  wonStatuses?: string;
+  lostStatuses?: string;
+}
+
+export async function getAirtableSnapshot(credentials?: AirtableClientCredentials): Promise<DashboardSnapshot> {
+  const token = credentials?.token ?? process.env.AIRTABLE_TOKEN;
+  const baseId = credentials?.baseId ?? process.env.AIRTABLE_BASE_ID;
   if (!token || !baseId) throw new Error("AIRTABLE_TOKEN / AIRTABLE_BASE_ID are not set");
 
-  const table = process.env.AIRTABLE_TABLE ?? "Leads";
-  const statusField = process.env.AIRTABLE_STATUS_FIELD ?? "Status";
-  const valueField = process.env.AIRTABLE_VALUE_FIELD ?? "Deal Value";
-  const wonValues = (process.env.AIRTABLE_WON_STATUSES ?? "Won,Closed Won").split(",").map((s) => s.trim());
-  const lostValues = (process.env.AIRTABLE_LOST_STATUSES ?? "Lost,Closed Lost").split(",").map((s) => s.trim());
+  const table = credentials?.table ?? process.env.AIRTABLE_TABLE ?? "Leads";
+  const statusField = credentials?.statusField ?? process.env.AIRTABLE_STATUS_FIELD ?? "Status";
+  const valueField = credentials?.valueField ?? process.env.AIRTABLE_VALUE_FIELD ?? "Deal Value";
+  const wonValues = (credentials?.wonStatuses ?? process.env.AIRTABLE_WON_STATUSES ?? "Won,Closed Won").split(",").map((s) => s.trim());
+  const lostValues = (credentials?.lostStatuses ?? process.env.AIRTABLE_LOST_STATUSES ?? "Lost,Closed Lost").split(",").map((s) => s.trim());
 
   const records = await fetchAllRecords(token, baseId, table);
 

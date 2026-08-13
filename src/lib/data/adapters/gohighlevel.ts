@@ -105,9 +105,9 @@ function monthKey(iso: string): string {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1)).toISOString().slice(0, 10);
 }
 
-export async function getGoHighLevelSnapshot(): Promise<DashboardSnapshot> {
-  const apiKey = process.env.GHL_API_KEY;
-  const locationId = process.env.GHL_LOCATION_ID;
+export async function getGoHighLevelSnapshot(credentials?: { apiKey: string; locationId: string }): Promise<DashboardSnapshot> {
+  const apiKey = credentials?.apiKey ?? process.env.GHL_API_KEY;
+  const locationId = credentials?.locationId ?? process.env.GHL_LOCATION_ID;
   if (!apiKey || !locationId) throw new Error("GHL_API_KEY / GHL_LOCATION_ID are not set");
 
   const [opportunities, contacts] = await Promise.all([

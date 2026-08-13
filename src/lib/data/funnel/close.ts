@@ -40,8 +40,8 @@ export const closeFunnelSeed: MetricOverlay = buildOverlay(SEED, "seeded");
 // Live pull mirrors the exact aggregation used to produce the seed above,
 // via Close's standard list endpoints (Basic Auth, same pattern as
 // lib/data/adapters/close.ts).
-export async function getCloseFunnelMetrics(): Promise<MetricOverlay> {
-  const apiKey = process.env.CLOSE_API_KEY;
+export async function getCloseFunnelMetrics(credentials?: { apiKey: string }): Promise<MetricOverlay> {
+  const apiKey = credentials?.apiKey ?? process.env.CLOSE_API_KEY;
   if (!apiKey) throw new Error("CLOSE_API_KEY is not set");
 
   const authHeader = `Basic ${Buffer.from(`${apiKey}:`).toString("base64")}`;

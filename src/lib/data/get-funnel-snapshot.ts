@@ -7,6 +7,7 @@ import { getInstagramFunnelMetrics } from "./funnel/instagram";
 import { getTikTokFunnelMetrics } from "./funnel/tiktok";
 import { getAirtableFunnelMetrics } from "./funnel/airtable-funnel";
 import { getClient, defaultClientId } from "./clients";
+import { getConnection } from "./connections";
 import type { FunnelSnapshot } from "./funnel-types";
 import type { MetricOverlay } from "./funnel/types-shared";
 
@@ -27,17 +28,17 @@ export async function getFunnelSnapshot(clientId?: string): Promise<FunnelSnapsh
   const client = getClient(clientId ?? defaultClientId());
   const overlays: MetricOverlay[] = [];
 
-  if (client?.source === "close") {
-    if (process.env.CLOSE_API_KEY) {
-      try {
-        overlays.push(await getCloseFunnelMetrics());
-      } catch (err) {
-        console.error("Live Close funnel fetch failed, falling back to seed:", err);
-        overlays.push(closeFunnelSeed);
-      }
-    } else {
-      overlays.push(closeFunnelSeed);
+  const closeCreds = client ? getConnection<{ type: "close"; apiKey: string }>(client.id, "close") : undefined;
+  const closeApiKey = closeCreds?.apiKey ?? (client?.id === "juliano-massarelli" ? process.env.CLOSE_API_KEY : undefined);
+  if (client && !client.isDemo && closeApiKey) {
+    try {
+      overlays.push(await getCloseFunnelMetrics({ apiKey: closeApiKey }));
+    } catch (err) {
+      console.error("Live Close funnel fetch failed, falling back to seed:", err);
+      if (client.id === "juliano-massarelli") overlays.push(closeFunnelSeed);
     }
+  } else if (client?.id === "juliano-massarelli") {
+    overlays.push(closeFunnelSeed);
   }
 
   // NOTE: the optional adapters below (Wistia/Typeform/Meta/TikTok/Airtable)

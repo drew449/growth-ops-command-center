@@ -1,7 +1,7 @@
 import "server-only";
 import { cookies } from "next/headers";
 import { getSession } from "@/lib/auth/session";
-import { CLIENTS, defaultClientId, getClient } from "./clients";
+import { listClients, defaultClientId, getClient } from "./clients";
 
 export const CLIENT_COOKIE = "ipgd_client";
 
@@ -28,5 +28,5 @@ export async function getEffectiveClientId(): Promise<string> {
 }
 
 export function listSwitchableClients() {
-  return CLIENTS;
+  return listClients();
 }

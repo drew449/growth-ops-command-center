@@ -12,15 +12,19 @@ import {
   Megaphone,
   Trophy,
   LogOut,
+  GitBranch,
+  Plug,
 } from "lucide-react";
 
 const ALL_ITEMS = [
-  { href: "/dashboard", label: "Overview", icon: LayoutDashboard, key: "overview" },
+  { href: "/dashboard", label: "Command center", icon: LayoutDashboard, key: "overview" },
+  { href: "/dashboard/full-funnel", label: "Full funnel", icon: GitBranch, key: "full-funnel" },
   { href: "/dashboard/revenue", label: "Revenue", icon: DollarSign, key: "revenue" },
   { href: "/dashboard/leads", label: "Leads", icon: Users, key: "leads" },
   { href: "/dashboard/conversion", label: "Conversion", icon: Filter, key: "conversion" },
   { href: "/dashboard/campaigns", label: "Campaigns", icon: Megaphone, key: "campaigns" },
   { href: "/dashboard/reps", label: "Rep performance", icon: Trophy, key: "reps" },
+  { href: "/dashboard/connections", label: "Connections", icon: Plug, key: "connections" },
 ] as const;
 
 export function DashboardNav({
@@ -34,7 +38,7 @@ export function DashboardNav({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const items = ALL_ITEMS.filter((i) => (i.key === "reps" ? canViewReps : true));
+  const items = ALL_ITEMS.filter((i) => (i.key === "reps" || i.key === "connections" ? canViewReps : true));
 
   async function handleLogout() {
     await fetch("/api/auth/logout", { method: "POST" });

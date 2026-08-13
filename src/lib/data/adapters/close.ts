@@ -80,8 +80,8 @@ function monthKey(iso: string): string {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1)).toISOString().slice(0, 10);
 }
 
-export async function getCloseSnapshot(): Promise<DashboardSnapshot> {
-  const apiKey = process.env.CLOSE_API_KEY;
+export async function getCloseSnapshot(credentials?: { apiKey: string }): Promise<DashboardSnapshot> {
+  const apiKey = credentials?.apiKey ?? process.env.CLOSE_API_KEY;
   if (!apiKey) {
     throw new Error("CLOSE_API_KEY is not set");
   }
